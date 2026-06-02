@@ -124,6 +124,21 @@ While the physical hardware TPM is not present during offline analysis, the conf
   - **IMA Policies:** Check `<MOUNT_POINT>/etc/ima/` for custom policies that measure or appraise files upon execution.
   - **Systemd PCR:** Look for `systemd-pcrlock` configurations or `systemd-measure` artifacts determining what expected PCR values were baked into the UKI (Unified Kernel Image) or initramfs.
 
+## 11. Virtualization, Passthrough, and Network Data Flow
+If the host acts as a hypervisor, it is crucial to map out the virtual machines, containers, and how their data flows to physical hardware and the outside world.
+- **Hypervisor Configurations (KVM/Xen/LXC):**
+  - **KVM/Libvirt:** Parse VM XML definitions in `<MOUNT_POINT>/etc/libvirt/qemu/*.xml`. Look for disk image paths (`<source file='...'/>`), network interfaces (`<interface>`), and MAC addresses.
+  - **Xen:** Inspect `<MOUNT_POINT>/etc/xen/*.cfg` or `/etc/xen/auto/` for VM configuration files (`vif = [...]`, `disk = [...]`).
+  - **LXC/LXD:** Check `<MOUNT_POINT>/etc/lxc/*.conf` or `/var/lib/lxc/*/config` for network bindings and rootfs paths.
+- **Hardware Passthrough (IOMMU / VFIO):**
+  - **Kernel Parameters:** Check `/boot/grub/grub.cfg` or `/etc/default/grub` for IOMMU enablement (`intel_iommu=on`, `amd_iommu=on`, `iommu=pt`).
+  - **VFIO Bindings:** Search `<MOUNT_POINT>/etc/modprobe.d/*.conf` and `<MOUNT_POINT>/etc/modules-load.d/` for `vfio-pci`. Look for specific PCI IDs isolated from the host (e.g., `options vfio-pci ids=10de:144d`).
+  - **VM Configs:** Cross-reference VFIO PCI IDs with `<hostdev>` blocks in Libvirt XMLs or `pci=` blocks in Xen configs to see which VM has direct, unmonitored access to physical NICs, GPUs, or storage controllers.
+- **Virtual Network Topology & Data Flow:**
+  - **Libvirt Networks:** Read `<MOUNT_POINT>/etc/libvirt/qemu/networks/*.xml` to identify NAT, routed, or isolated virtual networks.
+  - **Host Network Configs:** Map the bridges! Check `/etc/netplan/*.yaml`, `/etc/systemd/network/*.netdev`, `/etc/network/interfaces`, or `/etc/sysconfig/network-scripts/ifcfg-*`. Look for physical interfaces (e.g., `eth0`) enslaved to bridges (e.g., `br0`, `virbr0`, Open vSwitch `ovs-system`).
+  - **Firewall/Routing:** Check `/etc/iptables/`, `/etc/nftables.conf`, or Firewalld configs to see if specific virtual subnets are masqueraded (NAT), port-forwarded, or completely isolated.
+
 ## Agent Instructions
 1. **Context is Key:** Always ask the user for the path to the mounted filesystem or extracted backup before beginning. Ensure you are looking at the target image, not the live host system.
 2. **Handle Offline Constraints:** Remember that `systemctl` will fail in offline mode. Read `.service` files and `multi-user.target.wants/` symlinks directly to determine what runs at boot.
@@ -131,5 +146,6 @@ While the physical hardware TPM is not present during offline analysis, the conf
 4. **Follow the Chain:** Start from ESP/EFI -> `/boot` (Initramfs) -> System Manager (Systemd/Init) -> Services/Scripts -> Cron/Timers. Trace the execution flow logically.
 5. **Secure Boot & TPM Verification:** Actively seek out the EFI partition and `/etc/crypttab`. Inspect LUKS headers to determine if the boot sequence relies on hardware TPM validation (PCR measurements) before handing off to user space.
 6. **Hunt for Inception (Nested OS):** Always check if the startup scripts mount a loopback image or initialize a `chroot`/`systemd-nspawn` environment. If a nested OS is found, map it, mount it, and analyze it.
-7. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available).
-8. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, detail findings from binary analysis, describe TPM/Secure Boot enforcement, and append your CVE vulnerability research.
+7. **Virtual Data Flow Mapping:** When virtualization is detected (KVM/Xen/LXC), read the configuration files to explicitly map the data flow: Trace virtual interfaces (`vnet`/`tap`) -> Host Bridges (`br0`) -> Physical NICs. Identify any hardware (PCIe) passed directly to VMs.
+8. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available).
+9. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight anomalous actions, detail findings from binary analysis, describe TPM/Secure Boot enforcement, provide a clear network data flow diagram for virtualized assets, and append your CVE vulnerability research.
