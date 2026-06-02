@@ -78,15 +78,23 @@ Assess the installed software and core binaries for known vulnerabilities.
   - **Description:** A short explanation of the vulnerability and how it is triggered.
   - **Impact:** The specific potential impact on this particular offline system/image.
 
-## 8. Deep Binary Analysis (Ghidra, Binwalk, etc.)
+## 8. Deep Binary Analysis (Ghidra, Binwalk, Radare2, etc.)
 When a suspicious compiled executable, kernel object (`.ko`), or unknown blob is discovered, escalate to deep binary analysis:
 - **Initial Triage:**
   - Identify architecture and format: `file <binary>` and `readelf -h <binary>`.
   - Extract static text: `strings -n 8 <binary>`.
   - Examine imports/exports to gauge capability: `readelf -d <binary>` or `objdump -T <binary>`.
-- **Extraction (Binwalk):**
+- **Dynamic Analysis Readiness (Ldd & Checksec):**
+  - Map shared library dependencies (ensure you are using the chroot or targeting the mounted filesystem's lib paths, NOT the host's): `ldd <binary>`.
+  - Check binary security properties (PIE, RELRO, Stack Canaries) to understand compilation constraints: `checksec --file=<binary>`.
+- **Extraction (Binwalk & Foremost):**
   - Check for embedded files, compressed data, or nested filesystems: `binwalk <binary>`.
   - Extract hidden payloads: `binwalk -e <binary> -C /tmp/binwalk_extracted/`.
+  - Fallback data carving if headers are corrupted: `foremost -i <binary> -o /tmp/foremost_extracted/`.
+- **CLI Disassembly & Patching (Radare2 / rizin):**
+  - Quick, scriptable static analysis without a full Ghidra project.
+  - Load binary silently: `r2 -q -c 'aaa; afl; pdf @ main' <binary>`.
+  - Search for strings or opcodes rapidly across the binary.
 - **Advanced Reverse Engineering (Ghidra Headless):**
   - If Ghidra is installed on the host, utilize `analyzeHeadless` to automate decompilation without a GUI.
   - Proactively create temporary post-scripts (in Java or Python/Jython) to extract target functions (e.g., `main`), dump symbol trees, or search for cryptographic signatures.
@@ -147,5 +155,5 @@ If the host acts as a hypervisor, it is crucial to map out the virtual machines,
 5. **Secure Boot & TPM Verification:** Actively seek out the EFI partition and `/etc/crypttab`. Inspect LUKS headers to determine if the boot sequence relies on hardware TPM validation (PCR measurements) before handing off to user space.
 6. **Hunt for Inception (Nested OS):** Always check if the startup scripts mount a loopback image or initialize a `chroot`/`systemd-nspawn` environment. If a nested OS is found, map it, mount it, and analyze it.
 7. **Virtual Data Flow Mapping:** When virtualization is detected (KVM/Xen/LXC), read the configuration files to explicitly map the data flow: Trace virtual interfaces (`vnet`/`tap`) -> Host Bridges (`br0`) -> Physical NICs. Identify any hardware (PCIe) passed directly to VMs.
-8. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available).
+8. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `checksec`, `binwalk`, `radare2`, or `ghidra` (if available).
 9. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight anomalous actions, detail findings from binary analysis, describe TPM/Secure Boot enforcement, provide a clear network data flow diagram for virtualized assets, and append your CVE vulnerability research.
