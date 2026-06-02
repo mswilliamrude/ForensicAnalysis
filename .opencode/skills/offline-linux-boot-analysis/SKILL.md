@@ -147,6 +147,36 @@ If the host acts as a hypervisor, it is crucial to map out the virtual machines,
   - **Host Network Configs:** Map the bridges! Check `/etc/netplan/*.yaml`, `/etc/systemd/network/*.netdev`, `/etc/network/interfaces`, or `/etc/sysconfig/network-scripts/ifcfg-*`. Look for physical interfaces (e.g., `eth0`) enslaved to bridges (e.g., `br0`, `virbr0`, Open vSwitch `ovs-system`).
   - **Firewall/Routing:** Check `/etc/iptables/`, `/etc/nftables.conf`, or Firewalld configs to see if specific virtual subnets are masqueraded (NAT), port-forwarded, or completely isolated.
 
+
+## 12. Cryptographic Material and Trust Chain Analysis
+Offline images often contain critical cryptographic materials (certificates, private keys, keystores) used for VPNs, web servers, or mutual TLS authentication. Finding and validating these is essential for understanding the system's trust boundaries.
+- **Identify Cryptographic Assets:**
+  - Search for common extensions: `.pem`, `.crt`, `.cer`, `.der`, `.p12`, `.pfx`, `.p7b`, `.key`.
+  - Common locations: `<MOUNT_POINT>/etc/ssl/`, `<MOUNT_POINT>/etc/pki/`, application-specific folders (e.g., `/etc/openvpn/`, `/etc/nginx/`).
+- **Analyze Certificates and Formats (OpenSSL):**
+  - **PEM vs. DER:** Determine if the file is PEM (Base64 ASCII) or DER (Binary).
+    - PEM: `openssl x509 -in <cert.pem> -text -noout`
+    - DER: `openssl x509 -in <cert.der> -inform der -text -noout`
+  - **PKCS#12 (.p12 / .pfx):** Extract or view the contents of bundled keys and certificates.
+    - View contents: `openssl pkcs12 -info -in <bundle.p12> -nodes` (may require password).
+  - **PKCS#7 (.p7b / .p7c):** Typically contains certificates or CRLs (no private keys).
+    - Print certs: `openssl pkcs7 -print_certs -in <file.p7b>`
+- **Key-to-Certificate Matching:**
+  - Verify if a found private key mathematically matches a given public certificate by comparing their moduli.
+  - Certificate Modulus: `openssl x509 -noout -modulus -in <cert.pem> | openssl md5`
+  - Private Key Modulus: `openssl rsa -noout -modulus -in <key.pem> | openssl md5`
+  - *(If the hashes match, the private key corresponds to the certificate).*
+- **Trust Chain and Ordering Analysis:**
+  - A full trust chain typically includes the Entity (Server) Cert, Intermediate Cert(s), and the Root CA.
+  - **Identify Ordering in Bundles:** Analyze multi-certificate bundle files (e.g., `fullchain.pem`).
+    - *Standard Web Ordering (Nginx/Apache/HAProxy):* Entity -> Intermediate 1 -> Root (optional).
+    - *Vendor-Specific/Reverse Ordering:* Some legacy appliances, enterprise load balancers, or specific Java/Tomcat keystore imports strictly require the reverse order: Root -> Intermediate -> Entity. Recognizing the specific ordering expected by the identified applications on the filesystem is critical.
+  - **Extract and Link the Chain:** Break bundle files apart. Use `openssl x509 -subject -issuer -noout -in <cert.pem>` to logically verify the chain (the `Issuer` of cert N must match the `Subject` of cert N+1).
+  - **Verify the Chain Functionally:**
+    ```bash
+    openssl verify -CAfile <root_ca.pem> -untrusted <intermediate_chain.pem> <entity_cert.pem>
+    ```
+
 ## Agent Instructions
 1. **Context is Key:** Always ask the user for the path to the mounted filesystem or extracted backup before beginning. Ensure you are looking at the target image, not the live host system.
 2. **Handle Offline Constraints:** Remember that `systemctl` will fail in offline mode. Read `.service` files and `multi-user.target.wants/` symlinks directly to determine what runs at boot.
@@ -157,3 +187,4 @@ If the host acts as a hypervisor, it is crucial to map out the virtual machines,
 7. **Virtual Data Flow Mapping:** When virtualization is detected (KVM/Xen/LXC), read the configuration files to explicitly map the data flow: Trace virtual interfaces (`vnet`/`tap`) -> Host Bridges (`br0`) -> Physical NICs. Identify any hardware (PCIe) passed directly to VMs.
 8. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `checksec`, `binwalk`, `radare2`, or `ghidra` (if available).
 9. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight anomalous actions, detail findings from binary analysis, describe TPM/Secure Boot enforcement, provide a clear network data flow diagram for virtualized assets, and append your CVE vulnerability research.
+10. **Cryptographic Validation:** Proactively search for PEM, DER, PKCS12, and PKCS7 materials. Mathematically match private keys to certificates using modulus hashes. Explicitly validate trust chains, verifying certificate order (Entity->Intermediate vs. Root->Intermediate) against the configuration requirements of the specific daemons (e.g., Nginx vs. legacy vendor appliances) running on the image.
