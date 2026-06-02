@@ -110,11 +110,26 @@ Adversaries or complex appliances often hide complete operating systems within l
     - Containerization commands executing hidden trees: `systemd-nspawn`, `lxc-start`, `bwrap`, `unshare`.
 - **Nested Analysis:** If a loopback OS or chroot tree is discovered, treat it as a secondary target. Recursively apply this offline analysis protocol to the nested filesystem to determine its primary function, internal scheduled tasks, and persistence mechanisms.
 
+## 10. Secure Boot, TPM, and Cryptographic Boot Analysis
+While the physical hardware TPM is not present during offline analysis, the configurations, EFI artifacts, and LUKS bindings remain intact and can be heavily scrutinized.
+- **EFI & Secure Boot Artifacts:**
+  - **Mount ESP:** Ensure the EFI System Partition (ESP) is mounted (usually at `<MOUNT_POINT>/boot/efi`).
+  - **Signature Verification:** Use `sbverify` or `pesign` to check the signatures on `shimx64.efi`, `grubx64.efi`, and the kernel to determine if the system was enforcing Secure Boot and if custom keys were enrolled.
+  - **Bootloader Configs:** Read `<MOUNT_POINT>/boot/efi/EFI/*/grub.cfg` and `<MOUNT_POINT>/boot/grub/grub.cfg`. Look for TPM modules (`insmod tpm`, `tpm_record`) or custom kernel parameters disabling security features (e.g., `apparmor=0`, `selinux=0`, `ima_policy=`).
+- **TPM Bindings & Full Disk Encryption (FDE):**
+  - **Crypttab:** Read `<MOUNT_POINT>/etc/crypttab`.
+  - **LUKS Metadata:** If encrypted partitions are found, use `cryptsetup luksDump <device>` to inspect the keyslots.
+  - **TPM Enrollment:** Look for Clevis pins (`luksmeta show -d <device>`) or `systemd-cryptenroll` TPM2 bindings (FIDO2/TPM2 tokens in the LUKS2 header). This tells you if the disk expects specific PCR states to unlock.
+- **Measured Boot & IMA (Integrity Measurement Architecture):**
+  - **IMA Policies:** Check `<MOUNT_POINT>/etc/ima/` for custom policies that measure or appraise files upon execution.
+  - **Systemd PCR:** Look for `systemd-pcrlock` configurations or `systemd-measure` artifacts determining what expected PCR values were baked into the UKI (Unified Kernel Image) or initramfs.
+
 ## Agent Instructions
 1. **Context is Key:** Always ask the user for the path to the mounted filesystem or extracted backup before beginning. Ensure you are looking at the target image, not the live host system.
 2. **Handle Offline Constraints:** Remember that `systemctl` will fail in offline mode. Read `.service` files and `multi-user.target.wants/` symlinks directly to determine what runs at boot.
 3. **Use Chroot Judiciously:** Set up the `chroot` environment (binding `/proc`, `/dev`, `/sys`) only if you need to execute binaries to determine versions or dump databases. Always unmount the binds when done.
-4. **Follow the Chain:** Start from `/boot` (Initramfs) -> System Manager (Systemd/Init) -> Services/Scripts -> Cron/Timers. Trace the execution flow logically.
-5. **Hunt for Inception (Nested OS):** Always check if the startup scripts mount a loopback image or initialize a `chroot`/`systemd-nspawn` environment. If a nested OS is found, map it, mount it, and analyze it.
-6. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available) to determine its exact behavior.
-7. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, detail the findings from any binary analysis, note any nested chroot environments, and append your CVE vulnerability research as a dedicated summary section.
+4. **Follow the Chain:** Start from ESP/EFI -> `/boot` (Initramfs) -> System Manager (Systemd/Init) -> Services/Scripts -> Cron/Timers. Trace the execution flow logically.
+5. **Secure Boot & TPM Verification:** Actively seek out the EFI partition and `/etc/crypttab`. Inspect LUKS headers to determine if the boot sequence relies on hardware TPM validation (PCR measurements) before handing off to user space.
+6. **Hunt for Inception (Nested OS):** Always check if the startup scripts mount a loopback image or initialize a `chroot`/`systemd-nspawn` environment. If a nested OS is found, map it, mount it, and analyze it.
+7. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available).
+8. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, detail findings from binary analysis, describe TPM/Secure Boot enforcement, and append your CVE vulnerability research.
