@@ -1,0 +1,84 @@
+---
+name: offline-linux-boot-analysis
+description: Use ONLY when asked to analyze the boot cycle, initramfs, startup scripts, and normal operating behavior of an OFFLINE Linux system (e.g., from a disk image, VM image, or tgz backup).
+---
+
+# Offline Linux Boot and Operations Analysis
+
+This skill provides a structured workflow for performing static/offline analysis of a Linux system's boot process and operational behavior using mounted disk images or extracted backups.
+
+## 1. Preparation and Mounting
+Before analysis, the filesystem must be accessible.
+- **Tarballs (.tgz, .tar.gz):** Extract to a temporary directory using `tar -xzf archive.tgz -C /tmp/analysis_dir`.
+- **Raw Disk Images (.img, .dd):** Mount using loop devices: `sudo losetup -P -f image.img` and then mount the partitions.
+- **VM Images (.qcow2, .vmdk):** Use `guestmount` (libguestfs) to mount without root: `guestmount -a image.qcow2 -i --ro /tmp/mnt`.
+
+### 1.1 Chroot Environment Setup (Advanced/Execution)
+If you need to interact with the image as if it were a live system (e.g., to query package managers like `dpkg` or `rpm`, check binary versions, or run built-in tools), set up a `chroot` environment:
+1. Ensure the root filesystem is mounted at a target directory (e.g., `/tmp/mnt`).
+2. Bind mount the essential pseudo-filesystems:
+   ```bash
+   sudo mount --bind /dev /tmp/mnt/dev
+   sudo mount --bind /proc /tmp/mnt/proc
+   sudo mount --bind /sys /tmp/mnt/sys
+   ```
+3. Enter the chroot: `sudo chroot /tmp/mnt /bin/bash`
+*Note:* Standard live-system service commands (like `systemctl status` or `journalctl`) typically will NOT work in a simple chroot because the systemd init daemon isn't running as PID 1. Rely on static configuration analysis for service state.
+
+## 2. Initramfs/Initrd Analysis
+The initramfs is the first filesystem loaded by the kernel.
+- **Locate:** Find the initramfs image(s) in `<MOUNT_POINT>/boot/` (e.g., `initramfs-*.img` or `initrd.img-*`).
+- **Extract:** Create a scratch directory and extract it.
+  - Using `unmkinitramfs`: `unmkinitramfs <MOUNT_POINT>/boot/initrd.img /tmp/initramfs_out/`
+  - Using cpio: `zcat <MOUNT_POINT>/boot/initramfs.img | cpio -idmv` (or `lz4cat`, `zstdcat` depending on compression).
+- **Analyze:**
+  - Inspect the main `init` script at the root of the extracted initramfs.
+  - Review scripts in `scripts/` (e.g., `local-top`, `init-premount`, `local-bottom`).
+  - Look for suspicious binaries, hidden backdoors, or unusual kernel modules in `lib/modules/`.
+
+## 3. System Initialization Analysis (Systemd)
+Identify what runs when the main filesystem is handed over to systemd.
+- **Default Target:** Check the default boot target: `ls -l <MOUNT_POINT>/etc/systemd/system/default.target` (usually symlinks to `multi-user.target` or `graphical.target`).
+- **Enabled Services:** Look at the symlinks in the target's `.wants` directory, e.g., `<MOUNT_POINT>/etc/systemd/system/multi-user.target.wants/`.
+- **Analyze Units:** For each relevant service:
+  - Read the `.service` file.
+  - Examine `ExecStart`, `ExecStartPre`, `ExecStartPost` for the exact commands and scripts executed.
+  - Identify custom, non-standard, or modified service files. Look for drop-in overrides in `<service>.service.d/`.
+
+## 4. Legacy and Alternative Initialization (SysVinit / OpenRC)
+If the system doesn't use systemd:
+- **Runlevels:** Read `<MOUNT_POINT>/etc/inittab` to find the default runlevel (e.g., `id:3:initdefault:`).
+- **Startup Scripts:** Check `/etc/init.d/` for available scripts.
+- **Enabled Scripts:** Look in `<MOUNT_POINT>/etc/rcX.d/` (where X is the runlevel) for symlinks starting with `S` (Start).
+- **RC Local:** Check `<MOUNT_POINT>/etc/rc.local` (or `/etc/rc.d/rc.local`). This is a common place for custom startup commands and persistence.
+
+## 5. Ongoing / Lifetime Operations (Scheduled Tasks)
+Analyze what the system is configured to do periodically during its lifetime.
+- **System Cron:**
+  - Read `<MOUNT_POINT>/etc/crontab`.
+  - List and read scripts in `<MOUNT_POINT>/etc/cron.d/`, `<MOUNT_POINT>/etc/cron.hourly/`, `cron.daily/`, `cron.weekly/`, `cron.monthly/`.
+- **User Cron:** Check for user-specific crontabs in `<MOUNT_POINT>/var/spool/cron/` or `<MOUNT_POINT>/var/spool/cron/crontabs/`.
+- **Systemd Timers:** Find enabled timers in `.wants` directories or by searching for `*.timer` files in `/etc/systemd/system/` and `/usr/lib/systemd/system/`.
+
+## 6. User Login and Profile Scripts
+Analyze what happens when a user logs in (or a non-interactive shell is spawned).
+- **System-wide:** `<MOUNT_POINT>/etc/profile`, `<MOUNT_POINT>/etc/profile.d/*.sh`, `<MOUNT_POINT>/etc/bash.bashrc`.
+- **Per-user:** Check home directories (`<MOUNT_POINT>/home/*` and `<MOUNT_POINT>/root/`) for `.bash_profile`, `.bashrc`, `.profile`.
+
+## 7. Forensic and Vulnerability Analysis (CVEs)
+Assess the installed software and core binaries for known vulnerabilities.
+- **Version Identification:** Identify the OS version (e.g., `cat <MOUNT_POINT>/etc/os-release`), kernel version (from `<MOUNT_POINT>/boot`), and versions of key services (SSH, web servers, custom binaries). If necessary, use `chroot` to query the local package manager (e.g., `dpkg -l`, `rpm -qa`) or to run `<binary> --version`.
+- **CVE Research:** Cross-reference identified software versions, kernels, and configurations with known CVEs. Utilize your built-in knowledge or web search tools to gather accurate CVE data.
+- **Vulnerability Summarization:** For each relevant CVE found, provide a brief summary that MUST include:
+  - **CVE ID** (e.g., CVE-2021-4034)
+  - **Category** (e.g., Privilege Escalation, Remote Code Execution, Buffer Overflow)
+  - **Description:** A short explanation of the vulnerability and how it is triggered.
+  - **Impact:** The specific potential impact on this particular offline system/image.
+
+## Agent Instructions
+1. **Context is Key:** Always ask the user for the path to the mounted filesystem or extracted backup before beginning. Ensure you are looking at the target image, not the live host system.
+2. **Handle Offline Constraints:** Remember that `systemctl` will fail in offline mode. Read `.service` files and `multi-user.target.wants/` symlinks directly to determine what runs at boot.
+3. **Use Chroot Judiciously:** Set up the `chroot` environment (binding `/proc`, `/dev`, `/sys`) only if you need to execute binaries to determine versions or dump databases. Always unmount the binds when done.
+4. **Follow the Chain:** Start from `/boot` (Initramfs) -> System Manager (Systemd/Init) -> Services/Scripts -> Cron/Timers. Trace the execution flow logically.
+5. **Deep Analysis:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (e.g., `cat` or `strings`) to analyze the contents of that script/binary. Look for network calls, file modifications, or payload executions.
+6. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, and append your CVE vulnerability research as a dedicated summary section.
