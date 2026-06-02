@@ -98,10 +98,23 @@ When a suspicious compiled executable, kernel object (`.ko`), or unknown blob is
       -deleteProject
     ```
 
+## 9. Nested Operating Systems and Chroot/Container Environments
+Adversaries or complex appliances often hide complete operating systems within loopback files or chroot jails to obfuscate activity. 
+- **Identify Nested Filesystems:** 
+  - Scan for large suspicious image files (`.img`, `.squashfs`, `.ext4`, `.raw`) sitting within the primary filesystem (e.g., in `/var/lib/`, `/opt/`, `/hidden/`).
+  - Look for directories that shouldn't be there but contain full OS structures (e.g., `/var/tmp/hidden_root/` containing `bin/`, `etc/`, `usr/`). 
+- **Identify Chroot/Execution Triggers:** 
+  - Proactively `grep` systemd services, `rc.local`, and cron jobs for the following execution patterns:
+    - `chroot <path>` or `pivot_root`
+    - `mount -o loop <file>` followed by a chroot.
+    - Containerization commands executing hidden trees: `systemd-nspawn`, `lxc-start`, `bwrap`, `unshare`.
+- **Nested Analysis:** If a loopback OS or chroot tree is discovered, treat it as a secondary target. Recursively apply this offline analysis protocol to the nested filesystem to determine its primary function, internal scheduled tasks, and persistence mechanisms.
+
 ## Agent Instructions
 1. **Context is Key:** Always ask the user for the path to the mounted filesystem or extracted backup before beginning. Ensure you are looking at the target image, not the live host system.
 2. **Handle Offline Constraints:** Remember that `systemctl` will fail in offline mode. Read `.service` files and `multi-user.target.wants/` symlinks directly to determine what runs at boot.
 3. **Use Chroot Judiciously:** Set up the `chroot` environment (binding `/proc`, `/dev`, `/sys`) only if you need to execute binaries to determine versions or dump databases. Always unmount the binds when done.
 4. **Follow the Chain:** Start from `/boot` (Initramfs) -> System Manager (Systemd/Init) -> Services/Scripts -> Cron/Timers. Trace the execution flow logically.
-5. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available) to determine its exact behavior.
-6. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, detail the findings from any binary analysis, and append your CVE vulnerability research as a dedicated summary section.
+5. **Hunt for Inception (Nested OS):** Always check if the startup scripts mount a loopback image or initialize a `chroot`/`systemd-nspawn` environment. If a nested OS is found, map it, mount it, and analyze it.
+6. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available) to determine its exact behavior.
+7. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, detail the findings from any binary analysis, note any nested chroot environments, and append your CVE vulnerability research as a dedicated summary section.
