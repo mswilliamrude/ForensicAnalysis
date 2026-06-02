@@ -75,10 +75,30 @@ Assess the installed software and core binaries for known vulnerabilities.
   - **Description:** A short explanation of the vulnerability and how it is triggered.
   - **Impact:** The specific potential impact on this particular offline system/image.
 
+## 8. Deep Binary Analysis (Ghidra, Binwalk, etc.)
+When a suspicious compiled executable, kernel object (`.ko`), or unknown blob is discovered, escalate to deep binary analysis:
+- **Initial Triage:**
+  - Identify architecture and format: `file <binary>` and `readelf -h <binary>`.
+  - Extract static text: `strings -n 8 <binary>`.
+  - Examine imports/exports to gauge capability: `readelf -d <binary>` or `objdump -T <binary>`.
+- **Extraction (Binwalk):**
+  - Check for embedded files, compressed data, or nested filesystems: `binwalk <binary>`.
+  - Extract hidden payloads: `binwalk -e <binary> -C /tmp/binwalk_extracted/`.
+- **Advanced Reverse Engineering (Ghidra Headless):**
+  - If Ghidra is installed on the host, utilize `analyzeHeadless` to automate decompilation without a GUI.
+  - Proactively create temporary post-scripts (in Java or Python/Jython) to extract target functions (e.g., `main`), dump symbol trees, or search for cryptographic signatures.
+  - *Example headless execution:*
+    ```bash
+    /path/to/ghidra/support/analyzeHeadless /tmp/ghidra_scratch TempProj \
+      -import /tmp/mnt/path/to/suspicious_binary \
+      -postScript DumpDecompiledMain.java \
+      -deleteProject
+    ```
+
 ## Agent Instructions
 1. **Context is Key:** Always ask the user for the path to the mounted filesystem or extracted backup before beginning. Ensure you are looking at the target image, not the live host system.
 2. **Handle Offline Constraints:** Remember that `systemctl` will fail in offline mode. Read `.service` files and `multi-user.target.wants/` symlinks directly to determine what runs at boot.
 3. **Use Chroot Judiciously:** Set up the `chroot` environment (binding `/proc`, `/dev`, `/sys`) only if you need to execute binaries to determine versions or dump databases. Always unmount the binds when done.
 4. **Follow the Chain:** Start from `/boot` (Initramfs) -> System Manager (Systemd/Init) -> Services/Scripts -> Cron/Timers. Trace the execution flow logically.
-5. **Deep Analysis:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (e.g., `cat` or `strings`) to analyze the contents of that script/binary. Look for network calls, file modifications, or payload executions.
-6. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, and append your CVE vulnerability research as a dedicated summary section.
+5. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `binwalk`, or `ghidra` (if available) to determine its exact behavior.
+6. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight custom or anomalous actions, detail the findings from any binary analysis, and append your CVE vulnerability research as a dedicated summary section.
