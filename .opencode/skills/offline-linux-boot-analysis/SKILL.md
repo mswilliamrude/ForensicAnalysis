@@ -150,9 +150,13 @@ If the host acts as a hypervisor, it is crucial to map out the virtual machines,
 
 ## 12. Cryptographic Material and Trust Chain Analysis
 Offline images often contain critical cryptographic materials (certificates, private keys, keystores) used for VPNs, web servers, or mutual TLS authentication. Finding and validating these is essential for understanding the system's trust boundaries.
-- **Identify Cryptographic Assets:**
-  - Search for common extensions: `.pem`, `.crt`, `.cer`, `.der`, `.p12`, `.pfx`, `.p7b`, `.key`.
-  - Common locations: `<MOUNT_POINT>/etc/ssl/`, `<MOUNT_POINT>/etc/pki/`, application-specific folders (e.g., `/etc/openvpn/`, `/etc/nginx/`).
+- **Identify Cryptographic Assets (Beyond Extensions):**
+  - **Common Extensions & Locations:** `.pem`, `.crt`, `.cer`, `.der`, `.p12`, `.pfx`, `.p7b`, `.key`, `.jks`. Check `<MOUNT_POINT>/etc/ssl/`, `<MOUNT_POINT>/etc/pki/`, and app folders.
+  - **PEM Headers (ASCII):** Keys and certificates may have arbitrary names or be embedded within scripts and configs. Proactively grep for PEM boundaries:
+    `grep -rI "-----BEGIN" <MOUNT_POINT>` (Look for `CERTIFICATE`, `PRIVATE KEY`, `OPENSSH PRIVATE KEY`, etc.)
+  - **File Signatures & Magic Bytes (Binary):** Use `file` to identify DER-encoded certs or keystores regardless of their extension:
+    `find <MOUNT_POINT> -type f -exec file {} + | grep -iE 'PEM|DER|certificate|keystore'`
+  - **Encoded/Embedded Blobs:** Keys may be Base64-encoded inside JSON, databases, or binaries. If you find a suspicious Base64 blob, decode it and test for ASN.1 structures: `base64 -d <blob_file> | openssl asn1parse -inform DER`
 - **Analyze Certificates and Formats (OpenSSL):**
   - **PEM vs. DER:** Determine if the file is PEM (Base64 ASCII) or DER (Binary).
     - PEM: `openssl x509 -in <cert.pem> -text -noout`
@@ -187,4 +191,4 @@ Offline images often contain critical cryptographic materials (certificates, pri
 7. **Virtual Data Flow Mapping:** When virtualization is detected (KVM/Xen/LXC), read the configuration files to explicitly map the data flow: Trace virtual interfaces (`vnet`/`tap`) -> Host Bridges (`br0`) -> Physical NICs. Identify any hardware (PCIe) passed directly to VMs.
 8. **Deep Analysis & Reversing:** When a startup script or `ExecStart` binary is identified, proactively use `read` or `bash` (`cat`/`strings`) to analyze scripts. If it is a compiled binary, transition to the **Deep Binary Analysis** workflow using `readelf`, `checksec`, `binwalk`, `radare2`, or `ghidra` (if available).
 9. **Synthesize & Assess:** Present a timeline or tree of the boot process. Highlight anomalous actions, detail findings from binary analysis, describe TPM/Secure Boot enforcement, provide a clear network data flow diagram for virtualized assets, and append your CVE vulnerability research.
-10. **Cryptographic Validation:** Proactively search for PEM, DER, PKCS12, and PKCS7 materials. Mathematically match private keys to certificates using modulus hashes. Explicitly validate trust chains, verifying certificate order (Entity->Intermediate vs. Root->Intermediate) against the configuration requirements of the specific daemons (e.g., Nginx vs. legacy vendor appliances) running on the image.
+10. **Cryptographic Discovery & Validation:** Do not rely solely on file extensions. Actively `grep` for PEM headers (`-----BEGIN`) and use file signatures (`file`) to find hidden, misnamed, or embedded keys and certificates. Mathematically match private keys to certificates using modulus hashes. Explicitly validate trust chains, verifying certificate order (Entity->Intermediate vs. Root->Intermediate) against daemon requirements.
