@@ -10,7 +10,10 @@ This skill provides a structured workflow for performing static/offline analysis
 ## 1. Preparation and Mounting
 Before analysis, the filesystem must be accessible.
 - **Tarballs (.tgz, .tar.gz):** Extract to a temporary directory using `tar -xzf archive.tgz -C /tmp/analysis_dir`.
-- **Raw Disk Images (.img, .dd):** Mount using loop devices: `sudo losetup -P -f image.img` and then mount the partitions.
+- **Raw Disk Images (.img, .dd, loopback files):**
+  - **Identify Partitions & Filesystems:** First, run `fdisk -l <image>` or `parted <image> print` to understand the partition layout without mounting.
+  - **Map Partitions (losetup):** Use `sudo losetup -P -f <image>` to map the image and auto-create partition devices (e.g., `/dev/loop0p1`). Use `lsblk -f` or `blkid` on the newly created loop devices to definitively identify filesystem types (ext4, xfs, btrfs, etc.) prior to mounting.
+  - **Complex/Nested Mapping (kpartx):** For complex layouts, LVM volumes inside the image, or if `losetup -P` is insufficient, intuitively fall back to `kpartx`: run `sudo kpartx -a -v <image>` to create device maps in `/dev/mapper/` (e.g., `/dev/mapper/loop0p1`). Mount these mapped devices. Remember to unmap using `sudo kpartx -d <image>` when done.
 - **VM Images (.qcow2, .vmdk):** Use `guestmount` (libguestfs) to mount without root: `guestmount -a image.qcow2 -i --ro /tmp/mnt`.
 
 ### 1.1 Chroot Environment Setup (Advanced/Execution)
