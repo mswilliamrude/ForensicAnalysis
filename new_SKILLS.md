@@ -63,3 +63,29 @@ The following skills and methodologies have been identified and refined during r
 - Author a standalone Markdown document (e.g., `docs/Question_Topic_Requirements.md`) that memorializes the requirements, required artifacts, and knowledge gaps.
 - Categorize prerequisites into logical domains (e.g., Endpoint Artifacts, Dynamic Environments, Network Captures).
 **Utility:** Ensures that strategic planning, scope definitions, and architectural prerequisites are preserved as actionable project roadmaps rather than being lost in transient conversational logs.
+
+## 8. Standardized Master Security Assessment Generation
+**Description:** A systematic approach to collating disparate forensic, vulnerability, and architectural findings into a single, comprehensive master reporting document (`SECURITY_ASSESSMENT_COMPLETE.md`).
+**Methodology:**
+- **Categorization:** Organize all individual markdown findings into a strict logical hierarchy:
+  1. *Executive Summaries* (High-level impact and overviews)
+  2. *Component Deep Dives* (Detailed analysis of individual services/APIs)
+  3. *Methodology & Artifact Analysis* (Forensic techniques, extraction logs, artifact inventories)
+  4. *Executable Vulnerabilities* (Specific CVEs, CWEs, and PoCs mapped to binaries)
+  5. *Future Planning & Recommendations* (Remediation steps, architectural rewrite requirements, new skills)
+- **Programmatic Collation:** Use a script (e.g., Python) to parse the categorized files, generate a unified Table of Contents with working anchor links, and concatenate the contents using clear markdown dividers (`---`).
+- **Preservation:** Maintain the original individual markdown files in their respective directories for modular referencing, while ensuring the master document acts as the definitive deliverable.
+**Utility:** Ensures complex, multi-day security assessments are delivered as a cohesive, easily navigable deliverable that serves both executive stakeholders and deeply technical remediation teams.
+
+## 9. Secure Artifact Archival via Report Hashing
+**Description:** Creating a tamper-evident, securely encrypted archive of all assessment artifacts by deriving the symmetric encryption key directly from the cryptographic hash of the final master report.
+**Methodology:**
+- **Finalize Report:** Ensure `SECURITY_ASSESSMENT_COMPLETE.md` is strictly finalized, as any single byte change will alter the key.
+- **Compute Hash:** Generate the SHA-256 hash of the final report:
+  `REPORT_HASH=$(sha256sum docs/SECURITY_ASSESSMENT_COMPLETE.md | awk '{print $1}')`
+- **Compress Artifacts:** Create a compressed tarball of the assessment directory (including PoCs, decrypted binaries, and scripts):
+  `tar -czvf project_artifacts.tgz docs/ exploits/ scripts/`
+- **Encrypt Archive:** Use OpenSSL with AES-256-CBC and PBKDF2 to encrypt the tarball using the report's hash as the passphrase:
+  `openssl enc -aes-256-cbc -pbkdf2 -salt -in project_artifacts.tgz -out project_artifacts.tgz.enc -k "$REPORT_HASH"`
+- **Secure Wipe:** Securely delete the unencrypted `.tgz` file.
+**Utility:** Cryptographically binds the raw forensic artifacts (like live exploits and dumped CA keys) to the exact, unmodified state of the final report. Only authorized parties possessing the exact, pristine final report can derive the key to unlock the sensitive payloads, creating a highly secure, tamper-evident distribution package.
